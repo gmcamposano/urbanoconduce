@@ -529,8 +529,8 @@
 					<!-- Items Table -->
 					<div class="space-y-4">
 						{#each itemGroups as group (group.key)}
-							<section class="space-y-2">
-								<h3 class="text-sm font-medium text-[#171717]">{group.name}</h3>
+							<section class="model-group space-y-2">
+								<h3 class="model-group-title text-sm font-medium text-[#171717]">{group.name}</h3>
 								<table
 									class="fiscal-items-table w-full table-fixed border-collapse text-left text-sm"
 								>
@@ -637,7 +637,7 @@
 						</div>
 					</div>
 
-					<div class="space-y-4 pt-8">
+					<div class="space-y-4 pt-8" class:no-print={paymentBreakdown.length === 0}>
 						<div
 							class="avoid-break flex flex-col gap-1 border-t border-[#ededed] pt-6 sm:flex-row sm:items-end sm:justify-between"
 						>
@@ -877,8 +877,35 @@
 
 <style>
 	@media print {
+		/* Defining page margin boxes hides the browser's URL, date and time header/footer. */
+		@page {
+			margin: 12mm 10mm;
+			@top-left {
+				content: '';
+			}
+			@top-right {
+				content: '';
+			}
+			@bottom-left {
+				content: '';
+			}
+			@bottom-right {
+				content: '';
+			}
+		}
+
 		:global(html) {
 			font-size: 75%;
+		}
+
+		/* Keep each model (title + colors + quantities) together on one page. */
+		.model-group {
+			break-inside: avoid;
+			page-break-inside: avoid;
+		}
+		.model-group-title {
+			break-after: avoid;
+			page-break-after: avoid;
 		}
 
 		.no-print {
