@@ -14,7 +14,8 @@
 		Calculator,
 		Warehouse,
 		BarChart3,
-		KeyRound
+		KeyRound,
+		History
 	} from '@lucide/svelte';
 
 	let {
@@ -93,6 +94,19 @@
 				>
 					<Calculator class="h-4.5 w-4.5" />
 					Contabilidad
+				</a>
+			{/if}
+
+			{#if profile?.role === 'admin' || profile?.role === 'editor'}
+				<a
+					href={resolve('/dashboard/history')}
+					class="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors duration-200 {getNavClass(
+						'/dashboard/history'
+					)}"
+					onclick={onNavigate}
+				>
+					<History class="h-4.5 w-4.5" />
+					Histórico
 				</a>
 			{/if}
 

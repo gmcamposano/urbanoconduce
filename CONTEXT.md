@@ -47,6 +47,10 @@ _Avoid_: proforma eliminada, factura original
 Unidades de líneas de Facturas reales (`factura_tipo = 'ninguna'`) y de Proformas **no convertidas**, dentro de un rango de `invoice_date`, opcionalmente filtradas por Cliente. Una Proforma convertida ya cuenta a través de su Factura (sus líneas se copian, no se mueven, así que contarla dos veces duplicaría). Cantidad = suma de `invoice_items.quantity`, agrupada por descripción de línea.
 _Avoid_: unidades despachadas
 
+**Histórico**:
+Estado de cuenta de un Cliente: sus cargos (Proformas, sin borradores) y sus pagos (`accounting`) en orden de fecha, con el balance después de cada movimiento. Balance positivo = el cliente debe; negativo = saldo a favor. Las copias ocultas de Proformas convertidas (`source_proforma_id`) no se suman. Mismo día: primero cargos, luego pagos. Lógica en `src/lib/clientLedger.ts`; página `/dashboard/history`; herramienta MCP `historico_cliente`.
+_Avoid_: estado de cuenta (como nombre de sección), libro mayor
+
 ## Relationships
 
 - Un **Producto** tiene cero o más **Variantes** (una por color)

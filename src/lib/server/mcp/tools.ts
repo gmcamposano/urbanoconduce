@@ -10,6 +10,7 @@ import {
 import { isOverdueBalance } from '$lib/overdue';
 import { computeProformaTotals, parseTaxMode, type TaxMode } from '$lib/proformaTotals';
 import { buildInvoiceBalances, getClientDisplay, toAmount } from '$lib/server/accounting';
+import { loadClientLedger } from '$lib/server/clientLedger';
 import { getProductVariantKey } from '$lib/server/inventory';
 import {
 	createProforma,
@@ -554,7 +555,7 @@ const impuestosSchema = z
 
 export function buildMcpServer(ctx: McpContext) {
 	const server = new McpServer(
-		{ name: 'magikalinvoice', version: '1.1.0' },
+		{ name: 'magikalinvoice', version: '1.2.0' },
 		{
 			instructions: [
 				'Herramientas de la app de facturación (Proformas, Clientes, Productos, Inventario, Pagos).',
@@ -562,6 +563,7 @@ export function buildMcpServer(ctx: McpContext) {
 				'Para cargar un CSV o Excel: extrae las líneas (producto, modelo, color, cantidad, precio) sin subtotales y llama preparar_proforma. Responde una decisión por texto distinto (producto/color), no por fila. Pregunta al usuario solo lo pendiente o "probable", y con su visto bueno llama crear_proforma (lineas_libres) o editar_proforma (agregar_libres) con las MISMAS líneas y las equivalencias elegidas. No armes product_ids a mano.',
 				'Si el cliente del archivo no coincide con el de la proforma, pregunta antes de escribir.',
 				'Nunca elijas tú un producto, color o cliente ambiguo: pregunta. Montos en pesos. Fechas YYYY-MM-DD.',
+				'Para saber cuánto debe un cliente y cómo llegó a ese saldo (pagos semana a semana), usa historico_cliente.',
 				'registrar_pago: primero llama sin confirmar para ver la vista previa, muéstrala y llama con confirmar: true solo si el usuario lo aprueba.'
 			].join('\n')
 		}
@@ -825,6 +827,53 @@ export function buildMcpServer(ctx: McpContext) {
 				resumen,
 				por_producto: [...groups.values()].map((g) => ({ ...g, lineas: lineRanges(g.lineas) })),
 				nota: 'Agrupado. Usa lineas: "todas" para ver números de línea exactos.'
+			});
+		}
+	);
+
+	server.registerTool(
+		'historico_cliente',
+		{
+			description:
+				'Histórico (estado de cuenta) de un Cliente: proformas (cargos) y pagos por fecha, con el balance después de cada movimiento. Balance positivo = debe; negativo = saldo a favor. Borradores no cuentan. Con desde/hasta trae balance_inicial (antes de desde).',
+			inputSchema: {
+				cliente: z.string().describe('id, nombre, alias o RNC del Cliente'),
+				desde: z.string().regex(ISO_DATE).optional(),
+				hasta: z.string().regex(ISO_DATE).optional(),
+				limite: z
+					.number()
+					.int()
+					.positive()
+					.max(500)
+					.optional()
+					.describe('Máximo de movimientos, los más recientes (defecto 100)')
+			},
+			annotations: { readOnlyHint: true }
+		},
+		async ({ cliente, desde, hasta, limite }) => {
+			const blocked = denied(ctx, WRITE_ROLES);
+			if (blocked) return blocked;
+			const { client, candidates } = await resolveClient(ctx.supabase, cliente);
+			if (!client) return fail('Cliente no encontrado o ambiguo.', { candidatos: candidates });
+			const ledger = await loadClientLedger(ctx.supabase, client.id, { from: desde, to: hasta });
+			const max = limite ?? 100;
+			const omitted = Math.max(ledger.entries.length - max, 0);
+			return ok({
+				cliente: clientName(client),
+				cliente_id: client.id,
+				balance_inicial: ledger.openingBalance,
+				total_cargos: ledger.totalCharges,
+				total_pagos: ledger.totalPayments,
+				balance: ledger.balance,
+				movimientos_omitidos: omitted || undefined,
+				movimientos: ledger.entries.slice(omitted).map((e) => ({
+					fecha: e.date,
+					tipo: e.kind === 'cargo' ? 'proforma' : 'pago',
+					...(e.kind === 'cargo'
+						? { numero: e.label, cargo: e.charge }
+						: { metodo: e.label, referencia: e.detail ?? undefined, pago: e.payment }),
+					balance: e.balance
+				}))
 			});
 		}
 	);
