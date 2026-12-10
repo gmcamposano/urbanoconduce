@@ -46,7 +46,7 @@ async function loadData(locals: App.Locals, id: string) {
 	}
 
 	if (invoiceResult.data.factura_tipo !== 'proforma') {
-		throw redirect(303, `/dashboard/invoices/${id}/edit`);
+		throw redirect(303, '/dashboard/proforma');
 	}
 
 	if (itemsResult.error) {
@@ -139,7 +139,7 @@ export const actions: Actions = {
 
 		const result = await updateProforma(locals.supabase, user.id, params.id, { ...input, items });
 		if (!result.ok) {
-			if (result.notProforma) throw redirect(303, `/dashboard/invoices/${params.id}/edit`);
+			if (result.notProforma) throw redirect(303, '/dashboard/proforma');
 			return failFromService(result);
 		}
 

@@ -4,41 +4,20 @@ import { buildInvoiceBalances } from '$lib/server/accounting';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	try {
-		const [invoicesResult, conversionsResult] = await Promise.all([
-			locals.supabase
-				.from('invoices')
-				.select(
-					'*, profiles:created_by(name, email), accounting_allocations(id, payment_id, invoice_id, applied_amount), invoice_items(quantity)'
-				)
-				.eq('factura_tipo', 'proforma')
-				.order('created_at', { ascending: false }),
-			locals.supabase
-				.from('invoices')
-				.select('source_proforma_id')
-				.not('source_proforma_id', 'is', null)
-		]);
+		const invoicesResult = await locals.supabase
+			.from('invoices')
+			.select(
+				'*, profiles:created_by(name, email), accounting_allocations(id, payment_id, invoice_id, applied_amount), invoice_items(quantity)'
+			)
+			.eq('factura_tipo', 'proforma')
+			.order('created_at', { ascending: false });
 
 		if (invoicesResult.error) {
 			console.error('Supabase query error in dashboard load:', invoicesResult.error.message);
 			return { invoices: [] };
 		}
 
-		if (conversionsResult.error) {
-			console.error(
-				'Supabase query error loading converted proformas:',
-				conversionsResult.error.message
-			);
-			return { invoices: [] };
-		}
-
-		const convertedProformaIds = new Set(
-			(conversionsResult.data || [])
-				.map((invoice) => invoice.source_proforma_id)
-				.filter((id): id is string => id !== null)
-		);
-		const activeRows = (invoicesResult.data || []).filter(
-			(invoice) => !convertedProformaIds.has(invoice.id)
-		);
+		const activeRows = invoicesResult.data || [];
 		const allocations = activeRows.flatMap((row) => row.accounting_allocations || []);
 		const itemCounts = new Map<string, number>();
 		const activeProformas = activeRows.map((row) => {

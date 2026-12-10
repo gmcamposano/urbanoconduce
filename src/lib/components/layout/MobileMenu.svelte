@@ -34,9 +34,6 @@
 		if (path === '/dashboard/proforma') {
 			return activePath === '/dashboard/proforma' || activePath.startsWith('/dashboard/proforma/');
 		}
-		if (path === '/dashboard/invoices') {
-			return activePath === '/dashboard/invoices' || activePath.startsWith('/dashboard/invoices/');
-		}
 		if (path === '/dashboard/accounting') {
 			return (
 				activePath === '/dashboard/accounting' || activePath.startsWith('/dashboard/accounting/')
@@ -104,19 +101,6 @@
 			</div>
 
 			<nav class="space-y-1 p-4">
-				{#if profile?.role !== 'editor'}
-					<a
-						href={resolve('/dashboard/invoices')}
-						class="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors duration-200 {getNavClass(
-							'/dashboard/invoices'
-						)}"
-						onclick={onClose}
-					>
-						<FileText class="h-4.5 w-4.5" />
-						Facturas
-					</a>
-				{/if}
-
 				<a
 					href={resolve('/dashboard/proforma')}
 					class="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors duration-200 {getNavClass(

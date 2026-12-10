@@ -28,6 +28,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
 				.select(
 					'id, client_id, invoice_number, total_amount, status, due_date, invoice_date, factura_tipo, created_at'
 				)
+				.eq('factura_tipo', 'proforma')
 				.in('status', ['pending', 'overdue']),
 			locals.supabase.from('clients').select('id, client_type, full_name, alias, company_name'),
 			locals.supabase

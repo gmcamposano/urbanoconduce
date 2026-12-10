@@ -426,7 +426,6 @@ export async function updateProforma(
 			invoice_number: input.invoiceNumber.trim(),
 			factura_tipo: 'proforma',
 			document_type: 'proforma',
-			ncf: null,
 			client_id: input.clientId,
 			client_name: input.clientName,
 			client_email: input.clientEmail ?? '',

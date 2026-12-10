@@ -15,6 +15,7 @@ async function loadData(locals: App.Locals) {
 			.select(
 				'id, client_id, invoice_number, total_amount, status, due_date, invoice_date, factura_tipo, created_at'
 			)
+			.eq('factura_tipo', 'proforma')
 			.in('status', ['pending', 'overdue'])
 			.order('created_at', { ascending: false }),
 		locals.supabase

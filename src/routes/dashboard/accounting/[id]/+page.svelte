@@ -211,12 +211,7 @@
 										>
 											<div class="min-w-0">
 												<a
-													href={resolve(
-														allocation.factura_tipo === 'proforma'
-															? '/dashboard/proforma/[id]'
-															: '/dashboard/invoices/[id]',
-														{ id: allocation.invoice_id }
-													)}
+													href={resolve('/dashboard/proforma/[id]', { id: allocation.invoice_id })}
 													class="truncate font-medium text-[#24b47e] hover:underline"
 												>
 													{allocation.invoice_number}

@@ -1,7 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { buildInvoiceBalances, toAmount } from '$lib/server/accounting';
-import { clonePaidProformaToInvoice } from '$lib/server/proformaToInvoice';
 
 const VALID_STATUSES = ['draft', 'pending', 'paid', 'overdue'] as const;
 
@@ -30,35 +29,34 @@ function firstPaymentRelation(payment: unknown): PaymentRelation | null {
 export const load: PageServerLoad = async ({ params, locals }) => {
 	const { id } = params;
 
-	const [
-		invoiceResult,
-		conversionResult,
-		itemsResult,
-		productsResult,
-		modelsResult,
-		allocationsResult
-	] = await Promise.all([
-		locals.supabase
-			.from('invoices')
-			.select('*, profiles:created_by(name, email), clients:client_id(client_type, rnc)')
-			.eq('id', id)
-			.single(),
-		locals.supabase.from('invoices').select('id').eq('source_proforma_id', id).maybeSingle(),
-		locals.supabase
-			.from('invoice_items')
-			.select('*')
-			.eq('invoice_id', id)
-			.order('created_at', { ascending: true }),
-		locals.supabase.from('products').select('id, title, model').order('title', { ascending: true }),
-		locals.supabase.from('product_models').select('id, model').order('model', { ascending: true }),
-		locals.supabase
-			.from('accounting_allocations')
-			.select(
-				'id, payment_id, invoice_id, applied_amount, created_at, payment:payment_id(id, payment_date, payment_method, reference_number, notes, created_at, profiles:created_by(name, email))'
-			)
-			.eq('invoice_id', id)
-			.order('created_at', { ascending: false })
-	]);
+	const [invoiceResult, itemsResult, productsResult, modelsResult, allocationsResult] =
+		await Promise.all([
+			locals.supabase
+				.from('invoices')
+				.select('*, profiles:created_by(name, email), clients:client_id(client_type, rnc)')
+				.eq('id', id)
+				.single(),
+			locals.supabase
+				.from('invoice_items')
+				.select('*')
+				.eq('invoice_id', id)
+				.order('created_at', { ascending: true }),
+			locals.supabase
+				.from('products')
+				.select('id, title, model')
+				.order('title', { ascending: true }),
+			locals.supabase
+				.from('product_models')
+				.select('id, model')
+				.order('model', { ascending: true }),
+			locals.supabase
+				.from('accounting_allocations')
+				.select(
+					'id, payment_id, invoice_id, applied_amount, created_at, payment:payment_id(id, payment_date, payment_method, reference_number, notes, created_at, profiles:created_by(name, email))'
+				)
+				.eq('invoice_id', id)
+				.order('created_at', { ascending: false })
+		]);
 
 	const { data: invoice, error: invoiceError } = invoiceResult;
 
@@ -68,18 +66,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	}
 
 	if (invoice.factura_tipo !== 'proforma') {
-		throw redirect(303, `/dashboard/invoices/${id}`);
-	}
-
-	const { data: generatedInvoice, error: conversionError } = conversionResult;
-
-	if (conversionError) {
-		console.error('Error checking proforma conversion:', conversionError.message);
 		throw redirect(303, '/dashboard/proforma');
-	}
-
-	if (generatedInvoice) {
-		throw redirect(303, `/dashboard/invoices/${generatedInvoice.id}`);
 	}
 
 	try {
@@ -172,7 +159,7 @@ export const actions: Actions = {
 		}
 
 		if (currentInvoice.factura_tipo !== 'proforma') {
-			throw redirect(303, `/dashboard/invoices/${id}`);
+			throw redirect(303, '/dashboard/proforma');
 		}
 
 		if (!VALID_STATUSES.includes(status as (typeof VALID_STATUSES)[number])) {
@@ -244,32 +231,5 @@ export const actions: Actions = {
 		}
 
 		throw redirect(303, '/dashboard/proforma');
-	},
-
-	createInvoice: async ({ request, params, locals }) => {
-		const { user } = await locals.safeGetUser();
-		if (!user) {
-			throw redirect(303, '/login');
-		}
-
-		if (locals.role !== 'admin') {
-			return fail(403, { error: 'Solo un administrador puede emitir facturas.' });
-		}
-
-		const formData = await request.formData();
-		const result = await clonePaidProformaToInvoice(locals.supabase, {
-			proformaId: params.id,
-			createdBy: user.id,
-			createMissingVariants: formData.get('create_missing_variants') === 'true'
-		});
-
-		if (!result.ok) {
-			if ('missingVariants' in result) {
-				return fail(422, { missingVariants: result.missingVariants });
-			}
-			return fail(400, { error: result.error });
-		}
-
-		throw redirect(303, `/dashboard/invoices/${result.invoiceId}`);
 	}
 };

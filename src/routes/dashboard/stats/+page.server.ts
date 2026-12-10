@@ -39,26 +39,15 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const clientParam = url.searchParams.get('client');
 	const clientId = clientParam && clientParam !== 'all' ? clientParam : null;
 
-	const tipoParam = url.searchParams.get('tipo');
-	const tipo = tipoParam === 'proforma' || tipoParam === 'factura' ? tipoParam : 'all';
-
-	let invoiceTypes = ['ninguna', 'proforma'];
-	if (tipo === 'proforma') invoiceTypes = ['proforma'];
-	if (tipo === 'factura') invoiceTypes = ['ninguna'];
-
-	const [clientsResult, conversionsResult, invoicesResult] = await Promise.all([
+	const [clientsResult, invoicesResult] = await Promise.all([
 		locals.supabase
 			.from('clients')
 			.select('id, client_type, full_name, company_name, alias')
 			.order('full_name', { ascending: true }),
 		locals.supabase
 			.from('invoices')
-			.select('source_proforma_id')
-			.not('source_proforma_id', 'is', null),
-		locals.supabase
-			.from('invoices')
-			.select('id, client_id, factura_tipo')
-			.in('factura_tipo', invoiceTypes)
+			.select('id, client_id')
+			.eq('factura_tipo', 'proforma')
 			.gte('invoice_date', from)
 			.lte('invoice_date', to)
 			.order('invoice_date', { ascending: true })
@@ -78,26 +67,13 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			totalAmount: 0,
 			from,
 			to,
-			clientId,
-			tipo
+			clientId
 		};
 	}
 
-	const convertedProformaIds = new Set(
-		(conversionsResult.data || [])
-			.map((invoice) => invoice.source_proforma_id)
-			.filter((id): id is string => id !== null)
+	const invoices = (invoicesResult.data || []).filter(
+		(invoice) => !clientId || invoice.client_id === clientId
 	);
-
-	let invoices = (invoicesResult.data || []).filter((invoice) => {
-		if (invoice.factura_tipo === 'proforma' && convertedProformaIds.has(invoice.id)) {
-			return false;
-		}
-		if (clientId && invoice.client_id !== clientId) {
-			return false;
-		}
-		return true;
-	});
 
 	let itemsByDescription: { description: string; quantity: number; amount: number }[] = [];
 	let unitsSold = 0;
@@ -141,7 +117,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		totalAmount,
 		from,
 		to,
-		clientId,
-		tipo
+		clientId
 	};
 };

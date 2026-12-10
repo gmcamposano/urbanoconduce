@@ -4,7 +4,7 @@
 	import Card from '$lib/components/ui/Card.svelte';
 	import CardContent from '$lib/components/ui/CardContent.svelte';
 	import SalesByDescriptionChart from '$lib/components/charts/SalesByDescriptionChart.svelte';
-	import { Package, Calendar, Users, FileText, Clock, Loader2 } from '@lucide/svelte';
+	import { Package, Calendar, Users, Clock, Loader2 } from '@lucide/svelte';
 
 	let { data } = $props();
 
@@ -17,14 +17,12 @@
 	let from = $state('');
 	let to = $state('');
 	let clientId = $state('all');
-	let tipo = $state('all');
 
 	$effect(() => {
 		const params = page.url.searchParams;
 		from = params.get('from') || data.from;
 		to = params.get('to') || data.to;
 		clientId = params.get('client') || data.clientId || 'all';
-		tipo = params.get('tipo') || data.tipo || 'all';
 	});
 
 	const selectedClientName = $derived(
@@ -35,16 +33,10 @@
 					''
 	);
 
-	const tableTitle = $derived(
-		tipo === 'proforma'
-			? 'Proformas por descripción'
-			: tipo === 'factura'
-				? 'Facturas por descripción'
-				: 'Ventas por descripción'
-	);
+	const tableTitle = 'Proformas por descripción';
 
 	async function applyFilters() {
-		const params = new URLSearchParams({ from, to, client: clientId, tipo });
+		const params = new URLSearchParams({ from, to, client: clientId });
 		loading = true;
 		try {
 			await goto(`/dashboard/stats?${params.toString()}`, { invalidateAll: true });
@@ -200,24 +192,6 @@
 					{#each clients as client (client.id)}
 						<option value={client.id}>{client.company_name || client.full_name}</option>
 					{/each}
-				</select>
-			</div>
-
-			<div class="space-y-1.5">
-				<label for="stats-tipo" class="flex items-center gap-1 text-xs font-medium text-[#707070]">
-					<FileText class="h-3.5 w-3.5" />
-					Tipo de documento
-				</label>
-				<select
-					id="stats-tipo"
-					bind:value={tipo}
-					onchange={applyFilters}
-					disabled={loading}
-					class="min-w-40 rounded-md border border-[#dfdfdf] bg-white px-3 py-2 text-sm text-[#171717] focus-visible:border-[#24b47e] focus-visible:ring-2 focus-visible:ring-[#3ecf8e]/35 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-				>
-					<option value="all">Todos</option>
-					<option value="proforma">Proformas</option>
-					<option value="factura">Facturas</option>
 				</select>
 			</div>
 		</div>

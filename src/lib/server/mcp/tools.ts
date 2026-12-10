@@ -11,7 +11,6 @@ import { isOverdueBalance } from '$lib/overdue';
 import { computeProformaTotals, parseTaxMode, type TaxMode } from '$lib/proformaTotals';
 import { buildInvoiceBalances, getClientDisplay, toAmount } from '$lib/server/accounting';
 import { getProductVariantKey } from '$lib/server/inventory';
-import { clonePaidProformaToInvoice } from '$lib/server/proformaToInvoice';
 import {
 	createProforma,
 	updateProforma,
@@ -191,18 +190,9 @@ async function clientPrices(db: Db, clientId: string | null | undefined) {
 	return prices;
 }
 
-async function convertedProformaIds(db: Db) {
-	const { data, error } = await db
-		.from('invoices')
-		.select('source_proforma_id')
-		.not('source_proforma_id', 'is', null);
-	if (error) throw new Error(error.message);
-	return new Set((data || []).map((r) => r.source_proforma_id as string));
-}
-
 async function findDocument(db: Db, ref: string) {
 	const value = ref.trim();
-	const query = db.from('invoices').select('*');
+	const query = db.from('invoices').select('*').eq('factura_tipo', 'proforma');
 	const { data, error } = await (
 		UUID.test(value) ? query.eq('id', value) : query.eq('invoice_number', value)
 	).maybeSingle();
@@ -213,18 +203,13 @@ async function findDocument(db: Db, ref: string) {
 async function documentDetail(db: Db, ref: string) {
 	const invoice = await findDocument(db, ref);
 	if (!invoice) return null;
-	const [items, allocations, models, converted] = await Promise.all([
+	const [items, allocations, models] = await Promise.all([
 		db.from('invoice_items').select('*').eq('invoice_id', invoice.id).order('created_at'),
 		db
 			.from('accounting_allocations')
 			.select('applied_amount, payment:payment_id(payment_date, payment_method, reference_number)')
 			.eq('invoice_id', invoice.id),
-		db.from('product_models').select('id, model'),
-		db
-			.from('invoices')
-			.select('id, invoice_number')
-			.eq('source_proforma_id', invoice.id)
-			.maybeSingle()
+		db.from('product_models').select('id, model')
 	]);
 	if (items.error) throw new Error(items.error.message);
 	if (allocations.error) throw new Error(allocations.error.message);
@@ -251,7 +236,6 @@ async function documentDetail(db: Db, ref: string) {
 			pagado: round2(paid),
 			saldo: round2(Math.max(total - paid, 0)),
 			vencida: isOverdueBalance(invoice.due_date, total - paid),
-			factura_generada: converted.data ?? null,
 			lineas: rows.map((it, i) => ({
 				linea: i + 1,
 				product_id: it.product_id,
@@ -573,12 +557,12 @@ export function buildMcpServer(ctx: McpContext) {
 		{ name: 'magikalinvoice', version: '1.1.0' },
 		{
 			instructions: [
-				'Herramientas de la app de facturación (Proformas, Facturas, Clientes, Productos, Inventario, Pagos).',
+				'Herramientas de la app de facturación (Proformas, Clientes, Productos, Inventario, Pagos).',
 				'Usuario: ' + ctx.user.email + ' (rol: ' + (ctx.role ?? 'sin rol') + ').',
 				'Para cargar un CSV o Excel: extrae las líneas (producto, modelo, color, cantidad, precio) sin subtotales y llama preparar_proforma. Responde una decisión por texto distinto (producto/color), no por fila. Pregunta al usuario solo lo pendiente o "probable", y con su visto bueno llama crear_proforma (lineas_libres) o editar_proforma (agregar_libres) con las MISMAS líneas y las equivalencias elegidas. No armes product_ids a mano.',
 				'Si el cliente del archivo no coincide con el de la proforma, pregunta antes de escribir.',
 				'Nunca elijas tú un producto, color o cliente ambiguo: pregunta. Montos en pesos. Fechas YYYY-MM-DD.',
-				'registrar_pago y convertir_a_factura: primero llama sin confirmar para ver la vista previa, muéstrala y llama con confirmar: true solo si el usuario lo aprueba.'
+				'registrar_pago: primero llama sin confirmar para ver la vista previa, muéstrala y llama con confirmar: true solo si el usuario lo aprueba.'
 			].join('\n')
 		}
 	);
@@ -740,7 +724,7 @@ export function buildMcpServer(ctx: McpContext) {
 	server.registerTool(
 		'listar_proformas',
 		{
-			description: 'Proformas activas (no convertidas a Factura) con total, pagado y saldo.',
+			description: 'Proformas con total, pagado y saldo.',
 			inputSchema: {
 				cliente_id: z.string().optional(),
 				estado: z.enum(['draft', 'pending', 'paid', 'overdue']).optional(),
@@ -761,12 +745,9 @@ export function buildMcpServer(ctx: McpContext) {
 			if (estado) query = query.eq('status', estado);
 			if (desde) query = query.gte('invoice_date', desde);
 			if (hasta) query = query.lte('invoice_date', hasta);
-			const [{ data, error }, converted] = await Promise.all([
-				query,
-				convertedProformaIds(ctx.supabase)
-			]);
+			const { data, error } = await query;
 			if (error) return fail(error.message);
-			const active = (data || []).filter((i) => !converted.has(i.id));
+			const active = data || [];
 			const names = new Map(active.map((i) => [i.id, i.client_name]));
 			const allocations = await allocationsFor(
 				ctx.supabase,
@@ -792,7 +773,7 @@ export function buildMcpServer(ctx: McpContext) {
 		'ver_proforma',
 		{
 			description:
-				'Detalle de una Proforma o Factura por id o número: totales, líneas, pagos y saldo. Con muchas líneas las agrupa por producto salvo que pidas lineas: "todas" (necesario para quitar/cambiar por número).',
+				'Detalle de una Proforma por id o número: totales, líneas, pagos y saldo. Con muchas líneas las agrupa por producto salvo que pidas lineas: "todas" (necesario para quitar/cambiar por número).',
 			inputSchema: {
 				proforma: z.string().describe('id o número (ej. INV-2026-1234)'),
 				lineas: z
@@ -1064,12 +1045,6 @@ export function buildMcpServer(ctx: McpContext) {
 			const detail = await documentDetail(ctx.supabase, args.proforma);
 			if (!detail) return fail('No se encontró la proforma.');
 			const { invoice, rows } = detail;
-			if (invoice.factura_tipo !== 'proforma') {
-				return fail('Ese documento ya es una Factura; no se edita aquí.');
-			}
-			if (detail.view.factura_generada) {
-				return fail('Esta proforma ya se convirtió en Factura.');
-			}
 
 			const bad = [...(args.quitar ?? []), ...(args.cambiar ?? []).map((c) => c.linea)].filter(
 				(n) => n > rows.length
@@ -1217,68 +1192,6 @@ export function buildMcpServer(ctx: McpContext) {
 			});
 			if (error) return fail(error.message);
 			return ok({ registrado: true, resultado: data, aplicacion });
-		}
-	);
-
-	server.registerTool(
-		'convertir_a_factura',
-		{
-			description:
-				'Convierte una Proforma pagada en Factura (solo admin). Sin confirmar: true solo devuelve una vista previa y no guarda nada.',
-			inputSchema: {
-				proforma: z.string().describe('id o número'),
-				crear_variantes_faltantes: z.boolean().optional(),
-				confirmar: z.boolean().optional()
-			},
-			annotations: { readOnlyHint: false, destructiveHint: false }
-		},
-		async ({ proforma, crear_variantes_faltantes, confirmar }) => {
-			const blocked = denied(ctx, ['admin']);
-			if (blocked) return blocked;
-			const detail = await documentDetail(ctx.supabase, proforma);
-			if (!detail) return fail('No se encontró la proforma.');
-			const v = detail.view;
-			if (v.tipo !== 'proforma') return fail('Ese documento ya es una Factura.');
-			if (v.factura_generada) {
-				return fail('Esta proforma ya tiene Factura.', { factura: v.factura_generada });
-			}
-			if (!confirmar) {
-				return ok({
-					vista_previa: {
-						numero: v.numero,
-						cliente: v.cliente,
-						estado: v.estado,
-						total: v.total,
-						pagado: v.pagado,
-						saldo: v.saldo,
-						lineas: v.lineas.length,
-						aviso:
-							v.estado !== 'paid'
-								? 'La proforma no está pagada; la conversión será rechazada.'
-								: undefined
-					},
-					siguiente_paso: 'Muestra esto al usuario y repite con confirmar: true si aprueba.'
-				});
-			}
-			const result = await clonePaidProformaToInvoice(ctx.supabase, {
-				proformaId: v.id,
-				createdBy: ctx.user.id,
-				createMissingVariants: crear_variantes_faltantes
-			});
-			if (!result.ok) {
-				if ('missingVariants' in result) {
-					return fail(
-						'Faltan variantes de inventario. Repite con crear_variantes_faltantes: true si el usuario está de acuerdo.',
-						{ variantes_faltantes: result.missingVariants }
-					);
-				}
-				return fail(result.error);
-			}
-			return ok({
-				convertida: true,
-				factura_id: result.invoiceId,
-				ruta: '/dashboard/invoices/' + result.invoiceId
-			});
 		}
 	);
 
